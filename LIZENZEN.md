@@ -9,6 +9,7 @@ Metal Wolf OS ist eine Zusammenstellung fremder Software mit eigener Gestaltung.
 | PocketNT | GPL-3.0 mit Zusatz zu Name und Symbol | nur unverändert unter diesem Namen, Quelltext anbieten |
 | NVIDIA-Treiber 550, 470, 390, 340 | NVIDIA-Lizenz, nicht frei | erlaubt für Linux, nur unverändert und mit Lizenztext, nicht verkaufen |
 | Firmware und Microcode | Lizenzen der Hersteller, nicht frei | nur unverändert, mit Lizenztext und für die jeweilige Hardware |
+| Logo und Hintergrundbild | mit KI erzeugt | vermutlich nicht urheberrechtlich geschützt |
 
 ## Wo steht was
 - **Lizenztexte:** im System unter `/usr/share/doc/<Paket>/copyright`, für Olo unter `/opt/olo/LICENSE` und `/opt/olo/LIZENZEN.txt`, für PocketNT unter `/opt/pocketnt`. Bei den NVIDIA-Treibern steckt der Text in jedem Paket im Ordner `nvidia` des ISO.
