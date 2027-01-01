@@ -42,6 +42,7 @@ jobs:
       - run: olo/build-olo.sh "$TAG"
         env:
           TAG: ${{ needs.pruefen.outputs.tag }}
+      - run: olo/probelauf.sh   # was nicht startet, wird nicht bereitgestellt
       - uses: actions/upload-artifact@v7
         with:
           name: olo
