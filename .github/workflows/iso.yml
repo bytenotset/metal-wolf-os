@@ -35,7 +35,7 @@ jobs:
             muster="^olo-[0-9.]+-$(cat olo/REVISION)$"
             if grep -qxF "v$OS_VERSION" <<< "$tags"; then bauen=nein; echo "::notice::Version $OS_VERSION gibt es schon."; fi
           fi
-          if [ $GITHUB_EVENT_NAME != pull_request ] && ! grep -qE "$muster" <<< "$tags"; then bauen=nein; echo "::notice::Noch keine passende Olo-Fassung unter Releases."; fi
+          if ! grep -qE "$muster" <<< "$tags"; then bauen=nein; echo "::notice::Noch keine passende Olo-Fassung unter Releases."; fi
           printf 'version=%s\nbauen=%s\n' "$OS_VERSION" "$bauen" | tee -a "$GITHUB_OUTPUT"
   bauen:
     needs: pruefen
@@ -56,9 +56,7 @@ jobs:
       - name: Fertige Bestandteile holen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p p/opt/olo/bin; echo 2027.01.01-0 > p/opt/olo/VERSION; touch p/opt/olo/bin/olo-session; tar --zstd -cf olo/olo.tar.zst -C p opt
-          ./holen.sh pocketnt
+        run: ./holen.sh olo && ./holen.sh pocketnt
       - name: ISO bauen
         run: sudo ./build.sh /var/tmp/bau
       - name: ISO teilen
