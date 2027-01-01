@@ -1,0 +1,69 @@
+# Baut jede neue Olo-Version für Debian 13 und stellt sie als Release bereit. "os-olo --update" holt sie von dort.
+name: Olo für Debian bauen
+on:
+  schedule:
+    - cron: "17 3 * * *"      # täglich; gebaut wird nur, wenn es eine neue Version gibt
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["olo/**", ".github/workflows/olo.yml"]
+permissions:
+  contents: read
+concurrency: olo
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+      neu: ${{ steps.v.outputs.neu }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(git ls-remote --tags --refs https://github.com/benmyles/olo | sed 's|.*refs/tags/||' \
+            | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$' | sort -V | tail -1)
+          release="olo-${tag#v}-$(cat olo/REVISION)"
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -qxF "$release"; then neu=nein; else neu=ja; fi
+          printf 'tag=%s\nrelease=%s\nneu=%s\n' "$tag" "$release" "$neu" | tee -a "$GITHUB_OUTPUT"
+  bauen:                      # fremder Quelltext läuft hier ohne Schreibrechte auf das Repository
+    needs: pruefen
+    if: needs.pruefen.outputs.neu == 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: olo/build-olo.sh "$TAG"
+        env:
+          TAG: ${{ needs.pruefen.outputs.tag }}
+      - run: olo/probelauf.sh   # was nicht startet, wird nicht bereitgestellt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: olo
+          path: olo/olo.tar.zst
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+  bereitstellen:
+    needs: [pruefen, bauen]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: olo
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.pruefen.outputs.tag }}
+          RELEASE: ${{ needs.pruefen.outputs.release }}
+        run: |
+          gh release create "$RELEASE" olo.tar.zst --target "$GITHUB_SHA" --title "Olo ${RELEASE#olo-} für Metal Wolf OS" \
+            --notes "Olo [$TAG](https://github.com/benmyles/olo/tree/$TAG) (MIT), gebaut für Debian 13. Installieren: \`sudo os-olo --update\`"

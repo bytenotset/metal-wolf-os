@@ -1,0 +1,59 @@
+#!/bin/bash
+# Olo aktuell halten. Fertige Debian-Fassungen kommen aus https://github.com/bytenotset/metal-wolf-os/releases
+#   os-olo --update    neueste Olo-Version holen (fragt nach dem Passwort)
+#   os-olo --zurueck   zur vorherigen Version wechseln (nochmal aufrufen macht es rückgängig)
+#   os-olo --version   installierte Version zeigen
+set -euo pipefail
+API=${OS_OLO_API:-https://api.github.com/repos/bytenotset/metal-wolf-os/releases?per_page=50}
+P=/opt/olo; VORHER=/opt/olo.vorher
+version() { cat "$1/VERSION" 2>/dev/null || echo 0; }   # Olo aus dem ISO bis 0.4 hat noch keine Versionsdatei
+zeige() { [ "$1" = 0 ] && echo "aus dem ISO" || echo "$1"; }
+neustart() { echo "Starte den Rechner jetzt neu, damit Olo vollständig in dieser Version läuft."; }
+
+case ${1:-} in
+--version) [ -d $P ] || { echo "Olo ist nicht installiert."; exit 1; }; echo "Olo $(zeige "$(version $P)")"; exit 0;;
+--update|--zurueck) ;;
+*) sed -n '2,5s/^# \?//p' "$0"; exit 2;;
+esac
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$1"
+[ -d $P ] || { echo "Olo ist nicht installiert."; exit 1; }
+exec 9> /run/os-olo.lock; flock -n 9 || { echo "Es läuft schon eine Aktualisierung."; exit 1; }
+
+if [ "$1" = --zurueck ]; then
+  [ -d $VORHER ] || { echo "Es gibt keine vorherige Olo-Version."; exit 1; }
+  mv $P $P.tausch; mv $VORHER $P; mv $P.tausch $VORHER
+  echo "Olo $(zeige "$(version $P)") ist wieder aktiv."; neustart; exit 0
+fi
+
+w=$(mktemp -d /opt/.olo.XXXXXX); trap 'rm -rf "$w"' EXIT
+curl -fsSL "$API" -o "$w/info" || { echo "GitHub ist nicht erreichbar. Bitte später noch einmal versuchen."; exit 1; }
+read -r v url sum < <(python3 -I -c 'import json,re,sys
+best=None
+for r in json.load(open(sys.argv[1])):
+    m=re.fullmatch(r"olo-([0-9.]+-[0-9]+)",r["tag_name"])
+    a=[x for x in r["assets"] if x["name"]=="olo.tar.zst"]
+    if not m or not a or r["draft"] or r["prerelease"]: continue
+    k=[int(x) for x in re.findall("[0-9]+",m[1])]
+    if best is None or k>best[0]:
+        best=(k,m[1],a[0]["browser_download_url"],(a[0].get("digest") or "").replace("sha256:","") or "-")
+print(*(best[1:] if best else ("-","-","-")))' "$w/info")
+[ "$v" != - ] || { echo "Es ist noch keine Olo-Version bereitgestellt."; exit 1; }
+alt=$(version $P)
+dpkg --compare-versions "$v" gt "$alt" || { echo "Olo $alt ist aktuell."; exit 0; }
+[ "$sum" != - ] || { echo "Für Olo $v fehlt die Prüfsumme, es bleibt bei der jetzigen Version."; exit 1; }
+[ "$(df -Pk /opt | awk 'NR==2 {print $4}')" -ge 3145728 ] || { echo "Für das Update müssen 3 GB frei sein."; exit 1; }
+echo "Lade Olo $v (rund 400 MB)"
+curl -fL --progress-bar "$url" -o "$w/o.tzst"
+echo "$sum  $w/o.tzst" | sha256sum -c --status \
+  || { echo "Der Download ist beschädigt, es bleibt bei der jetzigen Version. Bitte noch einmal versuchen."; exit 1; }
+mkdir -m 755 "$w/neu"; tar --zstd --no-same-owner -xf "$w/o.tzst" -C "$w/neu"
+n=$w/neu
+[ -x $n/opt/olo/bin/olo-session ] && [ -x $n/opt/olo/bin/olo-app-server ] && [ "$(version $n/opt/olo)" = "$v" ] \
+  || { echo "Das Paket ist unvollständig, es bleibt bei der jetzigen Version."; exit 1; }
+fehlt=$(ldd $n/opt/olo/bin/* 2>/dev/null | awk '/not found/ {print $1}' | sort -u | xargs)
+[ -z "$fehlt" ] || { echo "Olo $v braucht Bibliotheken, die hier fehlen: $fehlt. Es bleibt bei der jetzigen Version."; exit 1; }
+rm -rf $VORHER; mv $P $VORHER
+mv $n/opt/olo $P || { mv $VORHER $P; exit 1; }
+install -m644 $n/usr/share/wayland-sessions/olo.desktop /usr/share/wayland-sessions/olo.desktop
+install -m644 $n/etc/udev/rules.d/*-olo-*.rules /etc/udev/rules.d/
+echo "Olo $v ist installiert. Falls etwas nicht läuft: sudo os-olo --zurueck"; neustart

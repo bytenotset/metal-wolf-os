@@ -1,0 +1,119 @@
+diff --git a/crates/app_server/Cargo.toml b/crates/app_server/Cargo.toml
+index ea3123d..79f14f5 100644
+--- a/crates/app_server/Cargo.toml
++++ b/crates/app_server/Cargo.toml
+@@ -62,7 +62,7 @@ olo-emoji = { path = "../emoji" }
+ unicode-segmentation = "1.13"
+ olo-images.workspace = true
+ # Smithay's libinput, with the newer options (three-finger drag, plugins).
+-input = { version = "0.10", optional = true, features = ["libinput_1_30"] }
++input = { version = "0.10", optional = true, features = ["libinput_1_28"] }
+ fast_image_resize = "5"
+ # Olo's own Wayland protocol: workspace capture (crates/capture/protocols).
+ wayland-scanner = "0.31"
+diff --git a/crates/app_server/examples/touch_filter_probe.rs b/crates/app_server/examples/touch_filter_probe.rs
+deleted file mode 100644
+index d2a29ca..0000000
+--- a/crates/app_server/examples/touch_filter_probe.rs
++++ /dev/null
+@@ -1,48 +0,0 @@
+-//! Load libinput plugins from a directory and print what a device does
+-//! through them: `touch_filter_probe PLUGIN_DIR /dev/input/eventN SECONDS`
+-//! (root, read-only: the device is not grabbed). Checks Olo's touch filter
+-//! (touchpad.lua) against a real pad.
+-
+-use std::os::fd::{AsFd, OwnedFd};
+-use std::os::unix::fs::OpenOptionsExt;
+-use std::path::Path;
+-use std::time::{Duration, Instant};
+-
+-use input::event::{Event, PointerEvent};
+-use input::{Libinput, LibinputInterface};
+-
+-struct Open;
+-
+-impl LibinputInterface for Open {
+-    fn open_restricted(&mut self, path: &Path, flags: i32) -> Result<OwnedFd, i32> {
+-        std::fs::OpenOptions::new().read(true).custom_flags(flags & !libc::O_ACCMODE).open(path).map(Into::into).map_err(|e| e.raw_os_error().unwrap_or(-1))
+-    }
+-    fn close_restricted(&mut self, fd: OwnedFd) {
+-        drop(fd);
+-    }
+-}
+-
+-fn main() {
+-    let args: Vec<String> = std::env::args().collect();
+-    let (dir, dev, secs) = (&args[1], &args[2], args.get(3).and_then(|s| s.parse().ok()).unwrap_or(10u64));
+-    let mut li = Libinput::new_from_path(Open);
+-    li.plugin_system_append_path(dir);
+-    println!("load_plugins: {:?}", li.plugin_system_load_plugins(input::PluginSystemFlags::empty()));
+-    println!("device: {:?}", li.path_add_device(dev).map(|d| d.name().into_owned()));
+-    let end = Instant::now() + Duration::from_secs(secs);
+-    let (mut motions, mut scrolls) = (0, 0);
+-    while Instant::now() < end {
+-        let mut fds = [libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&li.as_fd()), events: libc::POLLIN, revents: 0 }];
+-        unsafe { libc::poll(fds.as_mut_ptr(), 1, 100) };
+-        li.dispatch().unwrap();
+-        for e in &mut li {
+-            match e {
+-                Event::Pointer(PointerEvent::Motion(_)) => motions += 1,
+-                Event::Pointer(PointerEvent::ScrollFinger(_)) => scrolls += 1,
+-                Event::Pointer(PointerEvent::Button(b)) => println!("{:.3} button {} {:?}", Instant::now().elapsed().as_secs_f32(), b.button(), b.button_state()),
+-                other => println!("{other:?}"),
+-            }
+-        }
+-    }
+-    println!("motions {motions}, scroll frames {scrolls}");
+-}
+diff --git a/crates/app_server/src/input_thread.rs b/crates/app_server/src/input_thread.rs
+index 3a09fa9..e935762 100644
+--- a/crates/app_server/src/input_thread.rs
++++ b/crates/app_server/src/input_thread.rs
+@@ -879,13 +879,8 @@ impl Input {
+     fn start(&mut self, plugins: bool) {
+         let interface = crate::contacts::Interface::asking(self.requests.clone(), self.pads.clone());
+         let context = Libinput::new_with_udev(interface);
+-        if plugins {
+-            context.plugin_system_append_path(&crate::touch_filter::dir().to_string_lossy());
+-        }
+-        context.plugin_system_append_default_paths();
+-        if let Err(e) = context.plugin_system_load_plugins(libinput::PluginSystemFlags::empty()) {
+-            warn!(%e, "libinput plugins not loaded");
+-        }
++        // Debian 13's libinput 1.28 has no plugin system (1.30 added it).
++        let _ = plugins;
+         let mut seat_context = context.clone();
+         if seat_context.udev_assign_seat(&self.seat).is_err() {
+             warn!(seat = self.seat, "libinput could not take the seat");
+diff --git a/crates/app_server/src/udev.rs b/crates/app_server/src/udev.rs
+index 4401623..84ec9ce 100644
+--- a/crates/app_server/src/udev.rs
++++ b/crates/app_server/src/udev.rs
+@@ -356,13 +356,7 @@ impl UdevData {
+         let context = Libinput::new_with_udev(crate::contacts::Interface::new(self.session.clone(), self.pads_opened.clone()));
+         let touchpad = self.input_settings.as_ref().map(|s| s.touchpad.clone()).unwrap_or_default();
+         self.touch_filter = crate::touch_filter::install(&touchpad);
+-        if self.touch_filter.is_some() {
+-            context.plugin_system_append_path(&crate::touch_filter::dir().to_string_lossy());
+-        }
+-        context.plugin_system_append_default_paths();
+-        if let Err(e) = context.plugin_system_load_plugins(smithay::reexports::input::PluginSystemFlags::empty()) {
+-            warn!(%e, "libinput plugins not loaded");
+-        }
++        // Debian 13's libinput 1.28 has no plugin system (1.30 added it).
+         let mut seat_context = context.clone();
+         if seat_context.udev_assign_seat(&self.seat()).is_err() {
+             error!("libinput could not take the seat");
+diff --git a/smithay/smithay/src/wayland/dmabuf/mod.rs b/smithay/smithay/src/wayland/dmabuf/mod.rs
+index 55f76a0..7ae8b54 100644
+--- a/smithay/smithay/src/wayland/dmabuf/mod.rs
++++ b/smithay/smithay/src/wayland/dmabuf/mod.rs
+@@ -714,7 +714,7 @@ impl DmabufState {
+             );
+ 
+         let formats = Arc::new(formats);
+-        let version = if default_feedback.is_some() { 6 } else { 3 };
++        let version = if default_feedback.is_some() { 5 } else { 3 };
+ 
+         let known_default_feedbacks = Arc::new(Mutex::new(Vec::new()));
+         let default_feedback = default_feedback.map(|f| Arc::new(Mutex::new(f.clone())));

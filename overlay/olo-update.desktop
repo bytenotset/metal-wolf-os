@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Olo aktualisieren
+Comment=Neueste Version des Olo-Desktops holen
+Icon=system-software-update
+Categories=System;
+Exec=gnome-terminal -- bash -c "/usr/local/bin/os-olo --update; read -rp 'Fertig. Eingabetaste schließt das Fenster. '"
