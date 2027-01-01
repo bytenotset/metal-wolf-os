@@ -32,6 +32,7 @@ for t in data/themes/*/; do mkdir -p "$S/opt/olo/share/olo/themes/$(basename "$t
 grep -rlI '^version https://git-lfs' "$S" | xargs -r rm
 sed 's|^Exec=.*|Exec=/opt/olo/bin/olo-session|;/^TryExec=/d;s|^Name=.*|Name=Olo (Beta)|' data/session/olo.desktop > "$S/usr/share/wayland-sessions/olo.desktop"
 cp data/udev/{70-olo-displays,95-olo-input,73-olo-presence}.rules "$S/etc/udev/rules.d/"
+python3 -I "$HERE/lizenzen.py" "$SRC" "$P" > "$S/opt/olo/LIZENZEN.txt"
 echo "${TAG#v}-$(cat "$HERE/REVISION")" > "$S/opt/olo/VERSION"
 chmod -R u=rwX,go=rX "$S"
 tar --owner=0 --group=0 -C "$S" -I 'zstd -12 -T0' -cf "$HERE/olo.tar.zst" opt usr etc

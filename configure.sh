@@ -69,6 +69,10 @@ EOF
 install -Dm755 $V/bin/os-nvidia /usr/local/sbin/os-nvidia
 install -Dm755 $V/bin/os-desktop /usr/local/sbin/os-desktop
 
+# Olo aktuell halten
+install -Dm755 $V/bin/os-olo /usr/local/bin/os-olo
+install -Dm644 $V/olo-update.desktop /usr/share/applications/olo-update.desktop
+
 # PocketNT (Windows-Programme)
 chmod 755 /opt/pocketnt
 install -Dm755 $V/bin/os-pocketnt /usr/local/bin/os-pocketnt
@@ -77,6 +81,9 @@ install -Dm644 $V/pocketnt.desktop /usr/share/applications/com.pocketnt.linux.de
 mkdir -p /etc/xdg /usr/share/doc/pocketnt
 printf 'PocketNT liegt unveraendert unter /opt/pocketnt (GPL-3.0, siehe LICENSE und ADDITIONAL-TERMS.md dort).\nQuelltext: https://github.com/everettjf/PocketNT\n' > /usr/share/doc/pocketnt/QUELLTEXT
 { echo '[Default Applications]'; for m in vnd.microsoft.portable-executable x-ms-dos-executable x-msdownload x-msi; do echo "application/$m=com.pocketnt.linux.desktop"; done; } >> /etc/xdg/mimeapps.list
+
+# Lizenzen und Quelltexte
+install -Dm644 /tmp/build/LIZENZEN.md /usr/share/doc/$OS_ID/LIZENZEN.md
 
 # Anmeldung
 mkdir -p /etc/lightdm/lightdm.conf.d

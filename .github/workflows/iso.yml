@@ -1,0 +1,124 @@
+# Baut das ISO, startet es zur Probe und stellt es als Release bereit, sobald in os.conf eine neue Version steht.
+name: ISO bauen
+on:
+  push:
+    branches: [main]
+    paths: [os.conf, .github/workflows/iso.yml]
+  workflow_run:               # fehlte vorher eine passende Olo-Fassung, geht es nach deren Bau weiter
+    workflows: ["Olo für Debian bauen"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:               # Probebau, es wird nichts bereitgestellt
+    paths-ignore: ["**.md", "bilder/**", "olo/**"]
+permissions:
+  contents: read
+concurrency:
+  group: iso-${{ github.ref }}
+jobs:
+  pruefen:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      bauen: ${{ steps.v.outputs.bauen }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          . ./os.conf; bauen=ja
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then muster='^olo-'; else
+            muster="^olo-[0-9.]+-$(cat olo/REVISION)$"
+            if grep -qxF "v$OS_VERSION" <<< "$tags"; then bauen=nein; echo "::notice::Version $OS_VERSION gibt es schon."; fi
+          fi
+          if ! grep -qE "$muster" <<< "$tags"; then bauen=nein; echo "::notice::Noch keine passende Olo-Fassung unter Releases."; fi
+          printf 'version=%s\nbauen=%s\n' "$OS_VERSION" "$bauen" | tee -a "$GITHUB_OUTPUT"
+  bauen:
+    needs: pruefen
+    if: needs.pruefen.outputs.bauen == 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Platz schaffen und Werkzeuge holen
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache /opt/ghc /usr/local/.ghcup /usr/share/swift
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends zstd mmdebstrap debian-archive-keyring squashfs-tools xorriso grub-pc-bin grub-common \
+            mtools dosfstools apt-utils qemu-system-x86 ovmf
+          df -h /
+      - name: Fertige Bestandteile holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./holen.sh olo && ./holen.sh pocketnt
+      - name: ISO bauen
+        run: sudo ./build.sh /var/tmp/bau
+      - name: ISO teilen
+        run: |
+          sudo rm -rf --one-file-system /var/tmp/bau/{base,rootfs,iso,nvidia}
+          ./teilen.sh /var/tmp/bau/*.iso teile
+          cp /var/tmp/bau/quellpakete.txt .
+      - name: Starttest mit UEFI
+        run: sudo ./starttest.py /var/tmp/bau/*.iso uefi uefi.png
+      - name: Starttest mit BIOS
+        run: sudo ./starttest.py /var/tmp/bau/*.iso bios bios.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bilder
+          path: "*.png"
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quellpakete
+          path: quellpakete.txt
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: teile-iso
+          path: teile/*
+          compression-level: 0
+          retention-days: 3
+  quelltexte:                 # die GPL verlangt den Quelltext am selben Ort wie das ISO
+    needs: bauen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: quellpakete
+      - run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          ./quelltexte.py quellpakete.txt quellen && ls -lh quellen
+      - uses: actions/upload-artifact@v7
+        with:
+          name: teile-quelltexte
+          path: quellen/*
+          compression-level: 0
+          retention-days: 3
+  bereitstellen:
+    needs: [pruefen, bauen, quelltexte]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: teile-*
+          merge-multiple: true
+          path: teile
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pruefen.outputs.version }}
+        run: gh release create "v$VERSION" teile/* --target "$GITHUB_SHA" --latest --title "Metal Wolf OS $VERSION" --notes-file RELEASE.md

@@ -65,5 +65,5 @@ jobs:
           TAG: ${{ needs.pruefen.outputs.tag }}
           RELEASE: ${{ needs.pruefen.outputs.release }}
         run: |
-          gh release create "$RELEASE" olo.tar.zst --target "$GITHUB_SHA" --title "Olo ${RELEASE#olo-} für Metal Wolf OS" \
+          gh release create "$RELEASE" olo.tar.zst --latest=false --target "$GITHUB_SHA" --title "Olo ${RELEASE#olo-} für Metal Wolf OS" \
             --notes "Olo [$TAG](https://github.com/benmyles/olo/tree/$TAG) (MIT), gebaut für Debian 13. Installieren: \`sudo os-olo --update\`"

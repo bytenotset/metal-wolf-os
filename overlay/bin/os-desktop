@@ -15,7 +15,7 @@ printf '[Seat:*]\nuser-session=%s\ngreeter-hide-users=false\n' "$d" > /etc/light
 [ ! -e /etc/lightdm/lightdm.conf ] || sed -i "s/^\(user\|autologin\)-session=.*/\1-session=$d/" /etc/lightdm/lightdm.conf
 if [ -n "$inst" ]; then
   if [ "$d" = cinnamon ]; then
-    rm -rf /opt/olo
+    rm -rf /opt/olo /usr/local/bin/os-olo /usr/share/applications/olo-update.desktop
     rm -f /usr/share/wayland-sessions/olo.desktop /etc/udev/rules.d/{70-olo-displays,73-olo-presence,95-olo-input}.rules
   fi
 else # eine früher am Anmeldebildschirm getroffene Wahl überstimmt die Vorgabe

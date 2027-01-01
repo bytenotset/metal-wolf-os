@@ -1,7 +1,8 @@
 #!/bin/bash
 # Baut das komplette System als startfähiges ISO. Als root auf Debian oder Ubuntu ausführen.
 # Aufruf: sudo ./build.sh [Arbeitsordner]
-# Braucht: mmdebstrap debian-archive-keyring squashfs-tools xorriso grub-pc-bin grub-common mtools dosfstools apt-utils
+# Ergebnis im Arbeitsordner: das ISO, seine Prüfsumme und die Liste der enthaltenen Debian-Quellpakete (für quelltexte.sh)
+# Braucht: curl python3 zstd mmdebstrap debian-archive-keyring squashfs-tools xorriso grub-pc-bin grub-common mtools dosfstools apt-utils
 set -euo pipefail
 cd "$(dirname "$0")"; . ./os.conf
 W=${1:-/var/tmp/$OS_ID-build}; R=$W/rootfs; I=$W/iso; BASE=$W/base; POOL=$W/nvidia
@@ -58,12 +59,14 @@ echo "== 3/5 Identität, Look, Installationsprogramm"
 rm -rf --one-file-system "$R" "$I"; cp -a "$BASE" "$R"
 # Olo (vorab mit olo/build-olo.sh gebaut), als zweite Sitzung neben Cinnamon
 if [ -d olo/root ]; then cp -r olo/root/. "$R/"
-elif [ -f olo/olo.tar.zst ]; then tar --zstd --no-same-owner -xf olo/olo.tar.zst -C "$R"
-else echo "Hinweis: Olo fehlt (olo/build-olo.sh), das ISO enthält nur Cinnamon."; fi
+else
+  [ -f olo/olo.tar.zst ] || ./holen.sh olo
+  tar --zstd --no-same-owner -xf olo/olo.tar.zst -C "$R"
+fi
 # PocketNT, unveränderte Veröffentlichung des Projekts
-(cd pocketnt; sha256sum -c --quiet SHA256SUMS)
+./holen.sh pocketnt
 mkdir -p "$R/opt/pocketnt"; tar -xzf pocketnt/PocketNT-*-linux-x64.tar.gz -C "$R/opt/pocketnt" --strip-components=1 --no-same-owner
-mkdir -p "$R/tmp/build/ids"; cp -r os.conf configure.sh branding overlay "$R/tmp/build/"; cp "$POOL"/ids/* "$R/tmp/build/ids/"
+mkdir -p "$R/tmp/build/ids"; cp -r os.conf configure.sh LIZENZEN.md branding overlay "$R/tmp/build/"; cp "$POOL"/ids/* "$R/tmp/build/ids/"
 mnt "$R"; chroot "$R" env LC_ALL=C.UTF-8 bash /tmp/build/configure.sh; umnt "$R"
 rm -rf "$R/tmp/build"
 
@@ -74,6 +77,10 @@ cp "$(ls "$R"/boot/initrd.img-* | sort -V | tail -1)" "$I/live/initrd.img"
 mksquashfs "$R" "$I/live/filesystem.squashfs" -noappend -comp zstd -Xcompression-level ${ZSTD_LEVEL:-15} -no-progress \
   -wildcards -e 'boot/initrd*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' >/dev/null
 cp -r "$POOL" "$I/nvidia"
+# Alle Debian-Quellpakete, aus denen dieses ISO besteht (auch fest eingebaute wie Kernel und GRUB)
+F='${source:Package} ${source:Version}\n${Built-Using}\n${Static-Built-Using}\n'
+{ dpkg-query --admindir="$R/var/lib/dpkg" -W -f "$F"; for d in "$POOL"/*.deb; do dpkg-deb -W --showformat="$F" "$d"; done; } \
+  | tr ',' '\n' | sed -E 's/^ +//; s/ \(= ([^)]*)\)/ \1/; s/:[a-z0-9]+ / /; /^ *$/d' | sort -u > "$W/quellpakete.txt"
 
 echo "== 5/5 ISO"
 O="boot=live components username=$LIVE_USER user-fullname=$LIVE_USER hostname=$OS_ID locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin"
