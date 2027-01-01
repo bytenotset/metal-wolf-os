@@ -1,0 +1,12 @@
+#!/bin/bash
+# Läuft im frisch installierten System: Live-Bestandteile entfernen, Grafiktreiber, Startdateien.
+set -e
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+rm -f /etc/lightdm/lightdm.conf.d/60-live.conf /etc/xdg/autostart/os-live-welcome.desktop /usr/share/applications/os-install.desktop
+weg=""
+for p in user-setup live-boot live-boot-initramfs-tools live-config live-config-systemd calamares calamares-data; do dpkg-query -W "$p" >/dev/null 2>&1 && weg="$weg $p"; done
+apt-get -y purge $weg
+rm -rf /etc/calamares /usr/local/lib/os-live-welcome
+/usr/local/sbin/os-nvidia --install > /var/log/os-nvidia.log 2>&1 || echo "NVIDIA-Treiber nicht installiert, siehe /var/log/os-nvidia.log"
+update-initramfs -c -k all
+rm -f /usr/local/lib/os-finish-install

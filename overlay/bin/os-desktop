@@ -1,0 +1,29 @@
+#!/bin/bash
+# Stellt den Desktop ein, der beim Anmelden startet.
+#   os-desktop cinnamon|olo             Vorgabe für die Anmeldung wechseln
+#   os-desktop --install cinnamon|olo   bei der Installation: ohne Olo-Auswahl wird Olo auch entfernt
+set -euo pipefail
+inst=""; [ "${1:-}" = --install ] && { inst=1; shift; }
+d=${1:-}
+case $d in cinnamon) s=/usr/share/xsessions/cinnamon.desktop;; olo) s=/usr/share/wayland-sessions/olo.desktop;;
+  *) echo "Aufruf: sudo os-desktop cinnamon|olo"; exit 2;; esac
+[ "$(id -u)" = 0 ] || { echo "Bitte mit sudo ausführen."; exit 1; }
+[ -e "$s" ] || { echo "Der Desktop „$d“ ist nicht installiert."; exit 1; }
+mkdir -p /etc/lightdm/lightdm.conf.d
+printf '[Seat:*]\nuser-session=%s\ngreeter-hide-users=false\n' "$d" > /etc/lightdm/lightdm.conf.d/50-os.conf
+# Diese Datei hat Vorrang und wird vom Installationsprogramm geschrieben
+[ ! -e /etc/lightdm/lightdm.conf ] || sed -i "s/^\(user\|autologin\)-session=.*/\1-session=$d/" /etc/lightdm/lightdm.conf
+if [ -n "$inst" ]; then
+  if [ "$d" = cinnamon ]; then
+    rm -rf /opt/olo
+    rm -f /usr/share/wayland-sessions/olo.desktop /etc/udev/rules.d/{70-olo-displays,73-olo-presence,95-olo-input}.rules
+  fi
+else # eine früher am Anmeldebildschirm getroffene Wahl überstimmt die Vorgabe
+  for f in /var/lib/AccountsService/users/*; do
+    [ -f "$f" ] && sed -i "s/^\(XSession\|Session\)=.*/\1=$d/" "$f"
+  done
+  rm -f /home/*/.dmrc /var/cache/lightdm/dmrc/*.dmrc
+  [ ! -f /var/lib/lightdm/.cache/lightdm-gtk-greeter/state ] || sed -i "s/^last-session=.*/last-session=$d/" /var/lib/lightdm/.cache/lightdm-gtk-greeter/state
+  systemctl try-restart accounts-daemon || true
+fi
+echo "Ab der nächsten Anmeldung startet: $d"

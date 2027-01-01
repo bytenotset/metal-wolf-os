@@ -1,0 +1,4 @@
+550: nvidia-driver nvidia-kernel-dkms nvidia-settings nvidia-vaapi-driver
+470: nvidia-tesla-470-driver nvidia-tesla-470-kernel-dkms nvidia-settings-tesla-470
+390: nvidia-legacy-390xx-driver nvidia-legacy-390xx-kernel-dkms nvidia-settings-legacy-390xx
+340: nvidia-legacy-340xx-driver nvidia-legacy-340xx-kernel-dkms nvidia-settings-legacy-340xx

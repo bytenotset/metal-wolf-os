@@ -1,0 +1,7 @@
+Package: *
+Pin: release n=@LEGACY_SUITE@
+Pin-Priority: -1
+
+Package: *nvidia*tesla-470* *nvidia*legacy-390xx* *nvidia*legacy-340xx*
+Pin: release n=@LEGACY_SUITE@
+Pin-Priority: 500

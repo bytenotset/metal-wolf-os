@@ -1,0 +1,56 @@
+# GRUB-Startmenü
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#10181f"
+title-text: ""
+terminal-box: "menu_*.png"
+# Die Schrift hier muss genau so heißen und feste Breiten haben, sonst stürzt GRUB nach dem Menü ab.
+# Textfeld beim Laden und für die Befehlszeile (Taste c): unten, der Wolf bleibt sichtbar
+terminal-left: "25%-110"
+terminal-top: "54%"
+terminal-width: "50%+220"
+terminal-height: "44%"
+terminal-border: "4"
+terminal-font: "GNU Unifont Regular 16"
+
++ boot_menu {
+  left = 25%-100
+  top = 55%
+  width = 50%+200
+  height = 33%
+  item_font = "Wolf Medium 20"
+  item_color = "#c3d0da"
+  selected_item_color = "#ffffff"
+  item_height = 30
+  item_padding = 4
+  item_spacing = 14
+  item_icon_space = 14
+  icon_width = 28
+  icon_height = 28
+  menu_pixmap_style = "menu_*.png"
+  item_pixmap_style = "item_*.png"
+  selected_item_pixmap_style = "select_*.png"
+  scrollbar = false
+}
++ progress_bar {
+  id = "__timeout__"
+  left = 25%-100
+  top = 90%
+  width = 50%+200
+  height = 22
+  font = "Wolf Regular 15"
+  text = "Start in %d Sekunden"
+  text_color = "#c3d0da"
+  fg_color = "#1f6f99"
+  bg_color = "#141d26"
+  border_color = "#3a5a70"
+}
++ label {
+  left = 0
+  top = 95%
+  width = 100%
+  align = "center"
+  font = "Wolf Regular 15"
+  color = "#8a9aa6"
+  text = "Auswahl mit den Pfeiltasten, Start mit der Eingabetaste"
+}

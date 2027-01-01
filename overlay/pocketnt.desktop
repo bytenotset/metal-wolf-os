@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=PocketNT (Beta)
+GenericName=Windows-Programme
+Comment=Windows-Programme ausführen
+Keywords=Windows;exe;msi;
+Exec=/usr/local/bin/os-pocketnt %F
+Icon=pocketnt
+Categories=System;Emulator;
+MimeType=application/vnd.microsoft.portable-executable;application/x-ms-dos-executable;application/x-msdownload;application/x-msi;
+StartupWMClass=com.pocketnt.linux
+Actions=update;
+
+[Desktop Action update]
+Name=PocketNT aktualisieren
+Exec=gnome-terminal -- bash -c "/usr/local/bin/os-pocketnt --update; read -rp 'Fertig. Eingabetaste schließt das Fenster. '"
