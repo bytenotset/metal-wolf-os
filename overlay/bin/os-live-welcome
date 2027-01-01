@@ -1,0 +1,12 @@
+#!/bin/bash
+# Begrüßung nur beim Start vom Stick
+grep -q boot=live /proc/cmdline || exit 0
+# Vom Stick nie sperren oder schlafen, auch nicht während der Installation
+gsettings set org.cinnamon.desktop.session idle-delay 0
+gsettings set org.cinnamon.desktop.screensaver lock-enabled false
+gsettings set org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-timeout 0
+gsettings set org.cinnamon.settings-daemon.plugins.power sleep-inactive-battery-timeout 0
+sleep 3
+if zenity --question --title="Willkommen" --icon=@OS_ID@ --width=460 \
+  --text="<b>Willkommen bei @OS_NAME@</b>\n\nDu kannst das System jetzt vom Stick ausprobieren, ohne etwas auf dem PC zu verändern, oder es fest installieren." \
+  --ok-label="Installieren" --cancel-label="Ausprobieren"; then exec sudo -E calamares; fi

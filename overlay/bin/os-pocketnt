@@ -1,0 +1,44 @@
+#!/bin/bash
+# PocketNT: Windows-Programme unter Linux (Beta, https://pocketnt.com, GPL-3.0).
+#   os-pocketnt [DATEI...]    Windows-Fenster starten, beim ersten Mal einrichten
+#   os-pocketnt --update      neueste PocketNT-Version holen (fragt nach dem Passwort)
+set -euo pipefail
+P=/opt/pocketnt; T="PocketNT"
+if [ "${1:-}" = --update ]; then
+  [ "$(id -u)" = 0 ] || exec sudo "$0" --update
+  pgrep -x pocketnt-deskto >/dev/null && { echo "Bitte zuerst PocketNT schließen."; exit 1; }
+  w=$(mktemp -d /opt/.pocketnt.XXXXXX); trap 'rm -rf "$w"' EXIT
+  curl -fsSL https://api.github.com/repos/everettjf/PocketNT/releases/latest -o "$w/info"
+  read -r v url sum < <(python3 -c 'import json,sys
+r=json.load(open(sys.argv[1]))
+a=[x for x in r["assets"] if x["name"].endswith("-linux-x64.tar.gz")][0]
+print(r["tag_name"].lstrip("v"),a["browser_download_url"],(a.get("digest") or "").replace("sha256:","") or "-")' "$w/info")
+  alt=$($P/pocketnt-desktop --version | awk '{print $2}')
+  dpkg --compare-versions "$v" gt "$alt" || { echo "PocketNT $alt ist aktuell."; exit 0; }
+  [ "$sum" != - ] || { echo "Für PocketNT $v fehlt die Prüfsumme, es bleibt bei $alt."; exit 1; }
+  echo "Lade PocketNT $v"; curl -fL --progress-bar "$url" -o "$w/p.tgz"
+  echo "$sum  $w/p.tgz" | sha256sum -c --quiet
+  mkdir "$w/neu"; tar -xzf "$w/p.tgz" -C "$w/neu" --strip-components=1 --no-same-owner
+  chmod 755 "$w/neu"; "$w/neu/pocketnt-desktop" --version >/dev/null
+  mv $P "$w/alt"; mv "$w/neu" $P
+  echo "PocketNT $v ist installiert. Dein Windows und deine Programme bleiben erhalten."
+  exit 0
+fi
+export POCKETNT_ROOT=${POCKETNT_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/pocketnt/rootfs}
+if [ ! -e "$POCKETNT_ROOT" ]; then
+  if grep -q boot=live /proc/cmdline; then
+    zenity --info --title="$T" --width=420 --text="Windows-Programme laufen erst, wenn das System fest installiert ist. Auf dem Stick ist dafür kein Platz."
+    exit 0
+  fi
+  d=$(dirname "$POCKETNT_ROOT"); mkdir -p "$d"
+  frei=$(df -Pk "$d" | awk 'NR==2 {print int($4/1048576)}')
+  # Reste eines abgebrochenen Downloads zählen mit
+  [ -n "$(find "$d" -maxdepth 1 -name 'windows-*.esd' -print -quit)" ] && frei=$((frei + $(du -sk "$d" | cut -f1) / 1048576))
+  if [ "$frei" -lt 16 ]; then
+    zenity --error --title="$T" --width=420 --text="Für die Einrichtung müssen 16 GB frei sein. Im Moment sind es $frei GB."
+    exit 1
+  fi
+  zenity --question --title="$T einrichten (Beta)" --width=520 --ok-label="Weiter" --cancel-label="Abbrechen" --text="PocketNT führt Windows-Programme aus. Es ist noch eine Beta, viele Programme starten noch nicht.\n\n• Du brauchst eine eigene Lizenz für Windows 11.\n• Windows wird jetzt von Microsoft geladen, rund 6,5 GB. Es gelten die Bedingungen von Microsoft.\n• Windows-Programme können auf deine Dateien zugreifen. Öffne nur Programme, denen du vertraust.\n\nDas nächste Fenster ist auf Englisch. Deutsch ist dort als Sprache für Windows schon ausgewählt." || r=$?
+  [ "${r:-0}" != 1 ] || exit 0   # 1 = abgebrochen; lässt sich das Fenster nicht zeigen, fragt PocketNT selbst nach der Lizenz
+fi
+exec $P/pocketnt-desktop "$@"

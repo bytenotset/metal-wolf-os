@@ -1,0 +1,47 @@
+#!/bin/bash
+# Erkennt die NVIDIA-Grafikkarte und installiert den passenden Treiber.
+#   os-nvidia              nur anzeigen
+#   os-nvidia --install    installieren (vom Stick, falls vorhanden, sonst aus dem Netz)
+set -euo pipefail
+S=/usr/local/share/os-nvidia; POOL=${OS_NVIDIA_POOL:-/run/os-medium/nvidia}
+ids=${OS_NVIDIA_ID:-}   # zum Testen, z. B. 10DE1C03
+if [ -z "$ids" ]; then
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor")" = 0x10de ] || continue
+    case $(cat "$d/class") in 0x03*) x=$(cat "$d/device"); ids="$ids 10DE${x#0x}";; esac
+  done
+fi
+[ -n "$ids" ] || { echo "Keine NVIDIA-Grafikkarte gefunden."; exit 0; }
+b=""
+for i in $ids; do
+  has() { grep -qi "^$i" "$S/ids/$1.ids"; }
+  if has nvidia; then b=550; elif has nvidia-tesla-470; then b=470
+  elif has nvidia-legacy-390xx || has nvidia-legacy-390xx-amd64; then b=390
+  elif has nvidia-legacy-340xx; then b=340; fi
+  [ -n "$b" ] && break
+done
+[ -n "$b" ] || { echo "Karte ($ids) wird von keiner der Treiberreihen 550/470/390/340 unterstützt. Der freie Treiber nouveau bleibt aktiv."; exit 0; }
+pk=$(sed -n "s/^$b: *//p" "$S/branches")
+echo "NVIDIA-Karte $i: Treiberreihe $b"
+[ "${1:-}" = --install ] || exit 0
+[ "$(id -u)" = 0 ] || { echo "Bitte mit sudo ausführen."; exit 1; }
+if mokutil --sb-state 2>/dev/null | grep -q enabled; then
+  echo "Secure Boot ist eingeschaltet, der NVIDIA-Treiber würde nicht geladen. Der freie Treiber nouveau bleibt aktiv."
+  echo "Secure Boot im BIOS ausschalten und danach 'sudo os-nvidia --install' ausführen."; exit 0
+fi
+export DEBIAN_FRONTEND=noninteractive
+if [ $b != 550 ]; then   # ältere Reihen gibt es nur noch in Debian sid, nur diese Pakete freigeben
+  install -m644 "$S/legacy.pref" /etc/apt/preferences.d/nvidia-legacy
+  install -m644 "$S/legacy.sources" /etc/apt/sources.list.d/nvidia-legacy.sources
+fi
+o=(-y -o APT::Install-Recommends=false)
+if [ -e "$POOL/Packages" ]; then
+  l=$(mktemp); echo "deb [trusted=yes] file:$POOL ./" > "$l"; chmod 644 "$l"
+  o+=(-o Dir::Etc::sourcelist="$l" -o Dir::Etc::sourceparts=/dev/null -o APT::Get::List-Cleanup=0 -o APT::Sandbox::User=root)
+fi
+apt-get "${o[@]}" update
+apt-get "${o[@]}" install linux-headers-amd64 $pk
+echo 'options nvidia-drm modeset=1' > /etc/modprobe.d/os-nvidia.conf
+# (Reihe 340 kennt diese Einstellung nicht)
+[ $b = 340 ] && rm -f /etc/modprobe.d/os-nvidia.conf
+echo "Fertig. Nach dem Neustart ist der NVIDIA-Treiber aktiv."
